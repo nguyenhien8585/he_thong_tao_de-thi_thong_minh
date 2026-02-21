@@ -19,16 +19,44 @@ const AI_MODELS = [
 function App() {
   const [loading, setLoading] = useState(false);
   const [loadingStep, setLoadingStep] = useState(0);
-  const [generatedQuestions, setGeneratedQuestions] = useState<Question[]>([]);
-  const [expandedExplanations, setExpandedExplanations] = useState<Record<string, boolean>>({});
-  
   const [activeTab, setActiveTab] = useState<'create' | 'similar' | 'solve'>('create');
-  const [selectedImage, setSelectedImage] = useState<string | null>(null);
-  const [problemText, setProblemText] = useState("");
-  const [tikZCode, setTikZCode] = useState<string | null>(null);
-  const [mathSolution, setMathSolution] = useState<string | null>(null);
 
-  // API Key & Model state
+  // ── Tab 1: Tạo đề ─────────────────────────────────────────────────────────
+  const [createQuestions, setCreateQuestions] = useState<Question[]>([]);
+  const [createExpandedExplanations, setCreateExpandedExplanations] = useState<Record<string, boolean>>({});
+  const [createConfig, setCreateConfig] = useState<AppState>({
+    topic: "",
+    grade: "12",
+    subject: "Toán",
+    difficulty: Difficulty.TH,
+    questionType: QuestionType.MULTIPLE_CHOICE,
+    quantity: 5,
+    includeExplanation: true,
+  });
+
+  // ── Tab 2: Tạo bài tương tự ───────────────────────────────────────────────
+  const [similarQuestions, setSimilarQuestions] = useState<Question[]>([]);
+  const [similarExpandedExplanations, setSimilarExpandedExplanations] = useState<Record<string, boolean>>({});
+  const [similarImage, setSimilarImage] = useState<string | null>(null);
+  const [similarProblemText, setSimilarProblemText] = useState("");
+  const [similarTikZCode, setSimilarTikZCode] = useState<string | null>(null);
+  const [includeTikZ, setIncludeTikZ] = useState(false);
+  const [similarConfig, setSimilarConfig] = useState<AppState>({
+    topic: "",
+    grade: "12",
+    subject: "Toán",
+    difficulty: Difficulty.TH,
+    questionType: QuestionType.MULTIPLE_CHOICE,
+    quantity: 5,
+    includeExplanation: true,
+  });
+
+  // ── Tab 3: Giải toán ──────────────────────────────────────────────────────
+  const [solveImage, setSolveImage] = useState<string | null>(null);
+  const [solveProblemText, setSolveProblemText] = useState("");
+  const [solveMathSolution, setSolveMathSolution] = useState<string | null>(null);
+
+  // ── API Key & Model ───────────────────────────────────────────────────────
   const [apiKeys, setApiKeys] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem("GEMINI_API_KEYS");
@@ -41,30 +69,16 @@ function App() {
   const [showApiKeyModal, setShowApiKeyModal] = useState(false);
   const [tempApiKeysText, setTempApiKeysText] = useState("");
 
-  const [createConfig, setCreateConfig] = useState<AppState>({
-    topic: "",
-    grade: "12",
-    subject: "Toán",
-    difficulty: Difficulty.TH,
-    questionType: QuestionType.MULTIPLE_CHOICE,
-    quantity: 5,
-    includeExplanation: true,
-  });
-
-  const [similarConfig, setSimilarConfig] = useState<AppState>({
-    topic: "", // Not used
-    grade: "12",
-    subject: "Toán",
-    difficulty: Difficulty.TH,
-    questionType: QuestionType.MULTIPLE_CHOICE,
-    quantity: 5,
-    includeExplanation: true,
-  });
-  
-  const [includeTikZ, setIncludeTikZ] = useState(false);
-
+  // ── Derived helpers ───────────────────────────────────────────────────────
   const config = activeTab === 'create' ? createConfig : similarConfig;
   const setConfig = activeTab === 'create' ? setCreateConfig : setSimilarConfig;
+
+  // Per-tab image & text helpers
+  const selectedImage = activeTab === 'similar' ? similarImage : solveImage;
+  const problemText = activeTab === 'similar' ? similarProblemText : solveProblemText;
+  const setProblemText = activeTab === 'similar'
+    ? (v: string) => setSimilarProblemText(v)
+    : (v: string) => setSolveProblemText(v);
 
   const loadingMessages = [
     "Đang phân tích cấu trúc môn học...",
@@ -111,7 +125,11 @@ function App() {
   };
 
   const toggleExplanation = (id: string) => {
-    setExpandedExplanations((prev) => ({ ...prev, [id]: !prev[id] }));
+    if (activeTab === 'create') {
+      setCreateExpandedExplanations((prev) => ({ ...prev, [id]: !prev[id] }));
+    } else {
+      setSimilarExpandedExplanations((prev) => ({ ...prev, [id]: !prev[id] }));
+    }
   };
 
   const saveConfig = () => {
@@ -131,18 +149,26 @@ function App() {
     if (file) {
       const reader = new FileReader();
       reader.onloadend = () => {
-        setSelectedImage(reader.result as string);
+        if (activeTab === 'similar') {
+          setSimilarImage(reader.result as string);
+        } else {
+          setSolveImage(reader.result as string);
+        }
       };
       reader.readAsDataURL(file);
     }
   };
 
   const removeImage = () => {
-    setSelectedImage(null);
+    if (activeTab === 'similar') {
+      setSimilarImage(null);
+    } else {
+      setSolveImage(null);
+    }
   };
 
   const handleGenerateTikZ = async () => {
-    if (!selectedImage) return;
+    if (!similarImage) return;
     if (apiKeys.length === 0) {
       setShowApiKeyModal(true);
       return;
@@ -150,11 +176,11 @@ function App() {
     setLoading(true);
     const randomKey = apiKeys[Math.floor(Math.random() * apiKeys.length)];
     try {
-      const parts = selectedImage.split(',');
+      const parts = similarImage.split(',');
       const mimeType = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
       const base64Data = parts[1];
       const code = await generateTikZCode(base64Data, mimeType, randomKey, selectedModel);
-      setTikZCode(code);
+      setSimilarTikZCode(code);
     } catch (error) {
       console.error(error);
       alert("Lỗi khi tạo mã TikZ.");
@@ -168,49 +194,62 @@ function App() {
       setShowApiKeyModal(true);
       return;
     }
-    
-    if (activeTab === 'create' && !config.topic.trim()) {
+
+    if (activeTab === 'create' && !createConfig.topic.trim()) {
       alert("Vui lòng nhập chủ đề!");
       return;
     }
 
-    if ((activeTab === 'similar' || activeTab === 'solve') && !selectedImage && !problemText.trim()) {
+    if (activeTab === 'similar' && !similarImage && !similarProblemText.trim()) {
+      alert("Vui lòng tải lên ảnh hoặc nhập nội dung bài toán!");
+      return;
+    }
+
+    if (activeTab === 'solve' && !solveImage && !solveProblemText.trim()) {
       alert("Vui lòng tải lên ảnh hoặc nhập nội dung bài toán!");
       return;
     }
 
     setLoading(true);
-    setGeneratedQuestions([]);
-    setExpandedExplanations({});
-    setMathSolution(null);
-    setTikZCode(null);
-    
+
+    // Reset only the current tab's results
+    if (activeTab === 'create') {
+      setCreateQuestions([]);
+      setCreateExpandedExplanations({});
+    } else if (activeTab === 'similar') {
+      setSimilarQuestions([]);
+      setSimilarExpandedExplanations({});
+      setSimilarTikZCode(null);
+    } else {
+      setSolveMathSolution(null);
+    }
+
     const randomKey = apiKeys[Math.floor(Math.random() * apiKeys.length)];
 
     try {
       if (activeTab === 'create') {
-        const questions = await generateQuestions(config, randomKey, selectedModel);
-        setGeneratedQuestions(questions);
+        const questions = await generateQuestions(createConfig, randomKey, selectedModel);
+        setCreateQuestions(questions);
       } else if (activeTab === 'similar') {
         let base64Data = null;
         let mimeType = null;
-        if (selectedImage) {
-            const parts = selectedImage.split(',');
-            mimeType = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
-            base64Data = parts[1];
+        if (similarImage) {
+          const parts = similarImage.split(',');
+          mimeType = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
+          base64Data = parts[1];
         }
-        const questions = await generateSimilarQuestions(base64Data, mimeType, problemText, config, includeTikZ, randomKey, selectedModel);
-        setGeneratedQuestions(questions);
+        const questions = await generateSimilarQuestions(base64Data, mimeType, similarProblemText, similarConfig, includeTikZ, randomKey, selectedModel);
+        setSimilarQuestions(questions);
       } else if (activeTab === 'solve') {
         let base64Data = null;
         let mimeType = null;
-        if (selectedImage) {
-            const parts = selectedImage.split(',');
-            mimeType = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
-            base64Data = parts[1];
+        if (solveImage) {
+          const parts = solveImage.split(',');
+          mimeType = parts[0].match(/:(.*?);/)?.[1] || 'image/png';
+          base64Data = parts[1];
         }
-        const solution = await solveMathProblem(base64Data, mimeType, problemText, randomKey, selectedModel);
-        setMathSolution(solution);
+        const solution = await solveMathProblem(base64Data, mimeType, solveProblemText, randomKey, selectedModel);
+        setSolveMathSolution(solution);
       }
     } catch (error: any) {
       console.error(error);
@@ -226,13 +265,31 @@ function App() {
     }
   };
 
+  // ── Derived display values for the active tab ─────────────────────────────
+  const activeQuestions = activeTab === 'create'
+    ? createQuestions
+    : activeTab === 'similar'
+      ? similarQuestions
+      : [];
+
+  const activeExpandedExplanations = activeTab === 'create'
+    ? createExpandedExplanations
+    : similarExpandedExplanations;
+
+  const activeConfig = activeTab === 'create' ? createConfig : similarConfig;
+
+  const activeTikZCode = activeTab === 'similar' ? similarTikZCode : null;
+  const activeMathSolution = activeTab === 'solve' ? solveMathSolution : null;
+
+  const hasActiveResult =
+    activeQuestions.length > 0 || activeMathSolution !== null || activeTikZCode !== null;
+
   return (
     <div className="min-h-screen bg-[#f8fafc] text-slate-900 font-sans antialiased">
-      {/* API Key Modal - Optimized to match UI image perfectly */}
+      {/* API Key Modal */}
       {showApiKeyModal && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm overflow-y-auto">
           <div className="bg-white rounded-[1.5rem] shadow-2xl w-full max-w-md my-auto border border-slate-100 animate-in zoom-in-95 duration-200">
-            {/* Modal Header */}
             <div className="px-6 py-4 flex items-center justify-between border-b border-slate-50">
               <div className="flex items-center gap-2.5">
                 <div className="text-blue-600">
@@ -240,7 +297,7 @@ function App() {
                 </div>
                 <h3 className="text-xl font-bold text-slate-800 tracking-tight">Cài đặt API Key</h3>
               </div>
-              <button 
+              <button
                 onClick={() => {
                   setTempApiKeysText("");
                   setSelectedModel("gemini-3-flash-preview");
@@ -251,7 +308,6 @@ function App() {
               </button>
             </div>
 
-            {/* Modal Content */}
             <div className="p-6 space-y-6">
               <div className="text-slate-500 text-[14px] leading-relaxed">
                 Để sử dụng <span className="font-bold text-slate-800">MathGenius AI</span>, bạn cần cung cấp Gemini API Key của riêng mình (Google AI Studio). Nhập mỗi key trên một dòng.
@@ -259,15 +315,15 @@ function App() {
 
               <div>
                 <label className="block text-[11px] font-black text-slate-400 uppercase tracking-[0.1em] mb-2.5">GEMINI API KEY</label>
-                <textarea 
+                <textarea
                   placeholder="Dán các API Key của bạn tại đây... (Mỗi dòng 1 key)"
                   className="w-full px-5 py-4 bg-white border border-blue-200 rounded-2xl focus:ring-4 focus:ring-blue-500/10 focus:border-blue-500 outline-none font-mono text-sm shadow-sm min-h-[110px] max-h-[150px] transition-all resize-none"
                   value={tempApiKeysText}
                   onChange={(e) => setTempApiKeysText(e.target.value)}
                 />
-                <a 
-                  href="https://aistudio.google.com/api-keys" 
-                  target="_blank" 
+                <a
+                  href="https://aistudio.google.com/api-keys"
+                  target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 mt-3 hover:underline"
                 >
@@ -279,12 +335,12 @@ function App() {
                 <label className="block text-[11px] font-black text-slate-400 uppercase tracking-[0.1em] mb-4">CHỌN MODEL AI</label>
                 <div className="space-y-3 max-h-[220px] overflow-y-auto pr-1 custom-scrollbar">
                   {AI_MODELS.map((model) => (
-                    <div 
+                    <div
                       key={model.id}
                       onClick={() => setSelectedModel(model.id)}
                       className={`flex items-center justify-between p-4 rounded-2xl border-2 cursor-pointer transition-all ${
-                        selectedModel === model.id 
-                        ? 'border-blue-600 bg-white' 
+                        selectedModel === model.id
+                        ? 'border-blue-600 bg-white'
                         : 'border-slate-100 bg-white hover:border-slate-200'
                       }`}
                     >
@@ -303,7 +359,7 @@ function App() {
               </div>
 
               <div className="pt-2">
-                <button 
+                <button
                   onClick={saveConfig}
                   className="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-black rounded-xl shadow-lg shadow-blue-100 transition-all active:scale-95 text-sm uppercase tracking-wider"
                 >
@@ -314,9 +370,9 @@ function App() {
                 </p>
               </div>
             </div>
-            
+
             {apiKeys.length > 0 && (
-              <button 
+              <button
                 onClick={() => setShowApiKeyModal(false)}
                 className="absolute top-4 right-4 text-slate-300 hover:text-slate-500 p-1"
               >
@@ -338,7 +394,7 @@ function App() {
               <span className="text-[9px] font-bold text-slate-400 tracking-widest uppercase">AI Question Generator</span>
             </div>
           </div>
-          
+
           <div className="flex items-center gap-3">
             <button
               onClick={() => {
@@ -356,14 +412,24 @@ function App() {
               </span>
             </button>
 
-            {generatedQuestions.length > 0 && (
-               <button
-               onClick={() => exportToWord(generatedQuestions, config)}
-               className="flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-xl text-sm font-black hover:bg-blue-700 transition-all shadow-md active:scale-95"
-             >
-               <Download className="w-4 h-4" />
-               XUẤT WORD
-             </button>
+            {/* Nút xuất Word riêng cho từng tab */}
+            {activeTab === 'create' && createQuestions.length > 0 && (
+              <button
+                onClick={() => exportToWord(createQuestions, createConfig)}
+                className="flex items-center gap-2 bg-blue-600 text-white px-5 py-2.5 rounded-xl text-sm font-black hover:bg-blue-700 transition-all shadow-md active:scale-95"
+              >
+                <Download className="w-4 h-4" />
+                XUẤT WORD
+              </button>
+            )}
+            {activeTab === 'similar' && similarQuestions.length > 0 && (
+              <button
+                onClick={() => exportToWord(similarQuestions, similarConfig)}
+                className="flex items-center gap-2 bg-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-black hover:bg-indigo-700 transition-all shadow-md active:scale-95"
+              >
+                <Download className="w-4 h-4" />
+                XUẤT WORD
+              </button>
             )}
           </div>
         </div>
@@ -372,14 +438,14 @@ function App() {
       <main className="container mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
         <div className="lg:col-span-4">
           <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 p-8 sticky top-24">
-            
+
             {/* Tabs */}
             <div className="flex p-1 bg-slate-100 rounded-xl mb-6">
               <button
                 onClick={() => setActiveTab('create')}
                 className={`flex-1 py-2.5 text-xs font-black uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 ${
-                  activeTab === 'create' 
-                  ? 'bg-white text-blue-600 shadow-sm' 
+                  activeTab === 'create'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-400 hover:text-slate-600'
                 }`}
               >
@@ -389,8 +455,8 @@ function App() {
               <button
                 onClick={() => setActiveTab('similar')}
                 className={`flex-1 py-2.5 text-xs font-black uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 ${
-                  activeTab === 'similar' 
-                  ? 'bg-white text-blue-600 shadow-sm' 
+                  activeTab === 'similar'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-400 hover:text-slate-600'
                 }`}
               >
@@ -400,8 +466,8 @@ function App() {
               <button
                 onClick={() => setActiveTab('solve')}
                 className={`flex-1 py-2.5 text-xs font-black uppercase tracking-wider rounded-lg transition-all flex items-center justify-center gap-2 ${
-                  activeTab === 'solve' 
-                  ? 'bg-white text-blue-600 shadow-sm' 
+                  activeTab === 'solve'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-400 hover:text-slate-600'
                 }`}
               >
@@ -413,17 +479,17 @@ function App() {
             <h2 className="text-xs font-black text-slate-400 uppercase tracking-[0.2em] flex items-center gap-2 mb-8 border-b border-slate-50 pb-4">
               {activeTab === 'create' ? 'Cấu hình đề thi' : (activeTab === 'similar' ? 'Cấu hình bài tương tự' : 'Giải bài tập')}
             </h2>
-            
+
             <div className="space-y-6">
-              
+
               {(activeTab === 'similar' || activeTab === 'solve') && (
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-400 uppercase ml-1 tracking-wider">Ảnh đề bài (Tùy chọn)</label>
                     {!selectedImage ? (
                       <div className="border-2 border-dashed border-slate-200 rounded-2xl p-6 flex flex-col items-center justify-center text-center hover:border-blue-300 hover:bg-blue-50/50 transition-all cursor-pointer relative group">
-                        <input 
-                          type="file" 
+                        <input
+                          type="file"
                           accept="image/*"
                           onChange={handleImageUpload}
                           className="absolute inset-0 opacity-0 cursor-pointer"
@@ -438,7 +504,7 @@ function App() {
                       <div className="relative rounded-2xl overflow-hidden border border-slate-200 group">
                         <img src={selectedImage} alt="Preview" className="w-full h-auto object-cover max-h-48" />
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
-                          <button 
+                          <button
                             onClick={removeImage}
                             className="bg-white/20 backdrop-blur-md p-2 rounded-full text-white hover:bg-red-500 hover:text-white transition-all"
                             title="Xóa ảnh"
@@ -452,20 +518,20 @@ function App() {
 
                   <div className="space-y-2">
                     <label className="text-[10px] font-black text-slate-400 uppercase ml-1 tracking-wider">Nội dung bài toán (Hoặc gõ trực tiếp)</label>
-                    <textarea 
+                    <textarea
                       className="w-full rounded-2xl border-slate-200 border bg-slate-50 px-4 py-3.5 text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none placeholder:text-slate-300 transition-all resize-none min-h-[100px]"
                       placeholder="Nhập nội dung bài toán tại đây..."
                       value={problemText}
                       onChange={(e) => setProblemText(e.target.value)}
                     />
                   </div>
-                  
+
                   {activeTab === 'similar' && (
                     <div className="flex items-center justify-between p-4 bg-indigo-50/50 rounded-2xl border border-indigo-100 mt-4">
                         <span className="text-xs font-black text-indigo-700 tracking-tight flex items-center gap-2">
                             <Code2 className="w-4 h-4" /> Tạo mã TikZ (Nếu có ảnh)
                         </span>
-                        <div 
+                        <div
                         className={`w-12 h-6 rounded-full p-1 cursor-pointer transition-colors duration-300 ${includeTikZ ? 'bg-indigo-600' : 'bg-slate-200'}`}
                         onClick={() => setIncludeTikZ(!includeTikZ)}
                         >
@@ -518,7 +584,7 @@ function App() {
                       type="text"
                       className="w-full rounded-2xl border-slate-200 border bg-slate-50 pl-11 pr-4 py-3.5 text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none placeholder:text-slate-300 transition-all"
                       placeholder="VD: Đạo hàm, Cách mạng Pháp, Biến đổi khí hậu..."
-                      value={config.topic}
+                      value={createConfig.topic}
                       onChange={(e) => handleInputChange("topic", e.target.value)}
                     />
                   </div>
@@ -578,7 +644,7 @@ function App() {
               {activeTab !== 'solve' && (
               <div className="flex items-center justify-between p-4 bg-blue-50/50 rounded-2xl border border-blue-100">
                 <span className="text-xs font-black text-blue-700 tracking-tight">Kèm lời giải chi tiết</span>
-                <div 
+                <div
                   className={`w-12 h-6 rounded-full p-1 cursor-pointer transition-colors duration-300 ${config.includeExplanation ? 'bg-blue-600' : 'bg-slate-200'}`}
                   onClick={() => handleInputChange("includeExplanation", !config.includeExplanation)}
                 >
@@ -613,7 +679,7 @@ function App() {
                   <span className="mt-4 text-xs font-bold text-slate-400 uppercase tracking-[0.3em]">Processing with {AI_MODELS.find(m => m.id === selectedModel)?.name}</span>
                 </div>
             </div>
-          ) : (generatedQuestions.length === 0 && !mathSolution && !tikZCode) ? (
+          ) : !hasActiveResult ? (
             <div className="h-[600px] flex flex-col items-center justify-center border-4 border-dashed border-slate-200 rounded-[3rem] bg-white/50 group hover:border-blue-200 transition-all">
               <div className="bg-white p-6 rounded-full shadow-xl mb-6 group-hover:scale-110 transition-transform duration-500">
                 <Sparkles className="w-16 h-16 text-indigo-400" />
@@ -624,26 +690,26 @@ function App() {
             </div>
           ) : (
             <div className="space-y-8 pb-20">
-              {tikZCode && (
+              {activeTikZCode && (
                 <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 overflow-hidden p-8 mb-8">
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="text-lg font-black text-slate-800 flex items-center gap-2">
                        <Code2 className="w-5 h-5 text-blue-600" /> Mã TikZ
                     </h3>
-                    <button 
-                      onClick={() => {navigator.clipboard.writeText(tikZCode); alert("Đã sao chép!");}}
+                    <button
+                      onClick={() => {navigator.clipboard.writeText(activeTikZCode); alert("Đã sao chép!");}}
                       className="p-2 hover:bg-slate-100 rounded-full text-slate-500"
                     >
                       <Copy className="w-5 h-5" />
                     </button>
                   </div>
                   <pre className="bg-slate-900 text-slate-50 p-6 rounded-2xl overflow-x-auto text-xs font-mono">
-                    {tikZCode}
+                    {activeTikZCode}
                   </pre>
                 </div>
               )}
 
-              {mathSolution && (
+              {activeMathSolution && (
                 <div className="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 overflow-hidden p-10 animate-in fade-in slide-in-from-bottom-8 duration-700">
                    <div className="flex items-center gap-3 mb-8 border-b border-slate-100 pb-6">
                       <div className="bg-green-100 p-3 rounded-2xl">
@@ -652,12 +718,12 @@ function App() {
                       <h3 className="text-xl font-black text-slate-800 uppercase tracking-tight">Lời giải chi tiết</h3>
                    </div>
                    <div className="text-lg text-slate-800 leading-relaxed font-medium whitespace-pre-wrap">
-                      <MathRenderer text={mathSolution} />
+                      <MathRenderer text={activeMathSolution} />
                    </div>
                 </div>
               )}
 
-              {generatedQuestions.map((q, idx) => (
+              {activeQuestions.map((q, idx) => (
                 <div key={q.id} className="bg-white rounded-[2.5rem] shadow-sm border border-slate-200 overflow-hidden animate-in fade-in slide-in-from-bottom-8 duration-700">
                   <div className="bg-slate-50/80 px-10 py-5 flex justify-between items-center border-b border-slate-100">
                     <div className="flex items-center gap-4">
@@ -666,7 +732,7 @@ function App() {
                       </div>
                       <div className="flex flex-col">
                         <span className="text-[10px] font-black uppercase text-blue-600 tracking-widest leading-none mb-1">Cấp độ {q.difficulty}</span>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Môn {config.subject}</span>
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Môn {activeConfig.subject}</span>
                       </div>
                     </div>
                   </div>
@@ -682,7 +748,7 @@ function App() {
                            <span className="text-xs font-black text-slate-400 uppercase tracking-widest flex items-center gap-2">
                               <Code2 className="w-4 h-4" /> Mã TikZ hình vẽ
                            </span>
-                           <button 
+                           <button
                               onClick={() => {navigator.clipboard.writeText(q.tikz || ""); alert("Đã sao chép!");}}
                               className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-blue-600 transition-colors"
                               title="Sao chép mã TikZ"
@@ -722,8 +788,8 @@ function App() {
                               <MathRenderer text={stmt.text} className="text-slate-800 font-bold text-base leading-relaxed" />
                             </div>
                             <div className={`shrink-0 px-5 py-2 rounded-xl text-[11px] font-black tracking-[0.2em] uppercase shadow-sm ${
-                              stmt.isCorrect 
-                                ? 'bg-green-50 text-green-600 border border-green-100' 
+                              stmt.isCorrect
+                                ? 'bg-green-50 text-green-600 border border-green-100'
                                 : 'bg-rose-50 text-rose-600 border border-rose-100'
                             }`}>
                               {stmt.isCorrect ? "ĐÚNG" : "SAI"}
@@ -748,21 +814,21 @@ function App() {
                       </div>
                     )}
 
-                    {config.includeExplanation && q.explanation && (
+                    {activeConfig.includeExplanation && q.explanation && (
                       <div className="mt-10 pt-8 border-t border-slate-100">
-                        <button 
+                        <button
                           onClick={() => toggleExplanation(q.id)}
                           className={`flex items-center gap-2 text-[11px] font-black px-6 py-3 rounded-full active:scale-95 transition-all shadow-sm ${
-                            expandedExplanations[q.id] 
-                            ? 'bg-slate-900 text-white' 
+                            activeExpandedExplanations[q.id]
+                            ? 'bg-slate-900 text-white'
                             : 'bg-blue-50 text-blue-700 hover:bg-blue-100'
                           }`}
                         >
-                          {expandedExplanations[q.id] ? <ChevronUp className="w-4 h-4" /> : <HelpCircle className="w-4 h-4" />}
-                          {expandedExplanations[q.id] ? "ẨN LỜI GIẢI CHI TIẾT" : "XEM LỜI GIẢI CHI TIẾT"}
+                          {activeExpandedExplanations[q.id] ? <ChevronUp className="w-4 h-4" /> : <HelpCircle className="w-4 h-4" />}
+                          {activeExpandedExplanations[q.id] ? "ẨN LỜI GIẢI CHI TIẾT" : "XEM LỜI GIẢI CHI TIẾT"}
                         </button>
-                        
-                        {expandedExplanations[q.id] && (
+
+                        {activeExpandedExplanations[q.id] && (
                           <div className="mt-6 p-8 bg-slate-50/80 rounded-[2rem] border border-slate-100 animate-in zoom-in-95 duration-300">
                              <div className="mb-6 flex items-center gap-3 text-blue-600">
                                 <CheckCircle2 className="w-5 h-5" />
