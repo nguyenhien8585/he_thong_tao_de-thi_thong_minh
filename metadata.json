@@ -1,0 +1,5 @@
+{
+  "name": "EduMath Pro - Hệ Thống Tạo Đề Thi Thông Minh",
+  "description": "Ứng dụng chuyên nghiệp tạo câu hỏi trắc nghiệm, đúng sai và trả lời ngắn với hỗ trợ công thức Toán học (Latex), tự động làm tròn đáp án và xuất bản file Word.",
+  "requestFramePermissions": []
+}
